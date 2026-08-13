@@ -1,0 +1,74 @@
+# PocketSNESRGB AmigaOS 3.x / m68k build — V0.1.2
+TARGET ?= PocketSNESRGB
+CROSS_COMPILE ?= m68k-amigaos-
+CC      := $(CROSS_COMPILE)gcc
+CXX     := $(CROSS_COMPILE)g++
+STRIP   := $(CROSS_COMPILE)strip
+VASM    ?= vasmm68k_mot
+NDK_INCLUDE ?= /opt/amiga/m68k-amigaos/ndk-include
+CPUFLAGS ?= -m68060 -mhard-float
+
+ZLIB_ROOT ?= /opt/amiga/zlib
+ZLIB_INCLUDE ?= $(ZLIB_ROOT)/include
+ZLIB_ARCHIVE ?= $(ZLIB_ROOT)/lib/libz.a
+
+INCLUDE = -Ipocketsnes -Ipocketsnes/include -Ipocketsnes/amiga \
+          -Ipocketsnes/linux -Ipocketsnes/snes9x -Imenu \
+          -Isal/include -Isal/amiga/include -I$(NDK_INCLUDE) \
+          -I$(ZLIB_INCLUDE)
+
+DEFINES = -DAMIGA -D__AMIGA__ -D__LINUX__ -DRC_OPTIMIZED \
+          -DFRF_POCKETSNESE_RGB=1 \
+          -DPSRGB_USE_MAME_C2P=1 -DPSRGB_USE_EUAE_ZLIB=1
+
+COMMON_FLAGS = $(INCLUDE) $(DEFINES) -O3 -fomit-frame-pointer -ffast-math \
+               -fsigned-char -fno-strict-aliasing -fwrapv -ffunction-sections -fdata-sections \
+               -noixemul $(CPUFLAGS)
+CFLAGS   = $(COMMON_FLAGS) -std=gnu99
+CXXFLAGS = $(COMMON_FLAGS) -fno-exceptions -fno-rtti -std=gnu++98
+LDFLAGS  = -noixemul $(CPUFLAGS) -Wl,--gc-sections \
+           $(ZLIB_ARCHIVE) -lamiga -lm
+
+SOURCE_DIRS = pocketsnes/snes9x menu sal/amiga sal
+SRC_CPP = $(foreach dir,$(SOURCE_DIRS),$(wildcard $(dir)/*.cpp))
+SRC_C   = $(foreach dir,$(SOURCE_DIRS),$(wildcard $(dir)/*.c))
+SRC_C := $(filter-out sal/amiga/sal_sound_ahi.c,$(SRC_C))
+OBJ_CPP = $(SRC_CPP:.cpp=.o)
+OBJ_C   = $(SRC_C:.c=.o)
+ASM_OBJ = sal/amiga/c2p56_frf.o
+OBJS    = $(OBJ_CPP) $(OBJ_C) $(ASM_OBJ)
+
+.PHONY: all clean verify print-config
+all: $(TARGET)
+
+$(TARGET): $(OBJS)
+	$(CXX) $(OBJS) $(LDFLAGS) -o $@
+
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+%.o: %.cpp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+sal/amiga/c2p56_frf.o: sal/amiga/c2p56_frf.s
+	$(VASM) -Fhunk -quiet -m68060 -I$(NDK_INCLUDE) -o $@ $<
+
+
+print-config:
+	@echo "CC=$(CC)"
+	@echo "CXX=$(CXX)"
+	@echo "VASM=$(VASM)"
+	@echo "CPUFLAGS=$(CPUFLAGS)"
+	@echo "ZLIB_INCLUDE=$(ZLIB_INCLUDE)"
+	@echo "ZLIB_ARCHIVE=$(ZLIB_ARCHIVE)"
+	@echo "ZIP ROM loading=enabled"
+	@echo "PNG menu images=disabled"
+
+verify: $(TARGET)
+	file $(TARGET)
+	strings $(TARGET) | grep -E 'FRF_POCKETSNESE_RGB|PocketSNES|Snes9x|zlib' | head
+
+clean:
+	rm -f $(OBJS) $(TARGET)
+
+# FRF_PSRGB_V0122D_OLD_CORE_SAFE_CFLAGS: signed-char/alias/wrap semantics for old Snes9x/APU core
